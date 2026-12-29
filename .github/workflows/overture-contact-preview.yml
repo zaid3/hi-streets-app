@@ -1,0 +1,28 @@
+name: Overture Newham contact preview
+on:
+  pull_request:
+    paths:
+      - 'scripts/preview-overture-contacts.py'
+      - '.github/workflows/overture-contact-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-source-preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install official DuckDB package
+        run: python3 -m pip install --user duckdb==1.4.3
+      - name: Download Newham candidates from Overture
+        run: python3 scripts/preview-overture-contacts.py
+      - name: Retain review-only candidate file
+        uses: actions/upload-artifact@v4
+        with:
+          name: overture-contact-preview
+          path: artifacts/overture-contact-preview.*
+          retention-days: 1
+          if-no-files-found: error

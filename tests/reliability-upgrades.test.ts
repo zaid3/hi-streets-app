@@ -21,14 +21,16 @@ test('public listing failures remain visible and the map has a no-WebGL director
   assert.match(css, /\.map-fallback/)
 })
 
-test('business trust labels distinguish verified and unclaimed listings', async () => {
+test('business trust labels distinguish approved businesses from public directory records', async () => {
   const sheet = await read('src/components/BusinessDetailSheet.tsx')
 
-  assert.match(sheet, /business\.verification_status === 'verified'/)
-  assert.match(sheet, /Verified business/)
-  assert.match(sheet, /Unclaimed listing/)
-  assert.match(sheet, /Claim this listing/)
-  assert.doesNotMatch(sheet, />Approved business</)
+  assert.match(sheet, /const isVerified = isApprovedBusinessListing\(business\)/)
+  assert.match(sheet, /isVerified \? posts\.filter/)
+  assert.match(sheet, /status-pill verified[^\n]*Approved business/)
+  assert.match(sheet, /status-pill soft[^\n]*Public directory/)
+  assert.match(sheet, /!business\.is_claimed[^\n]*Is this your business\?/)
+  assert.match(sheet, /!isVerified[^\n]*Confirm details with the business/)
+  assert.doesNotMatch(sheet, /Unclaimed listing/)
 })
 
 test('profile images use controlled storage uploads rather than pasted URLs', async () => {

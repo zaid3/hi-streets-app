@@ -96,7 +96,7 @@ export default function App() {
         {tab === 'jobs' && <Feed type="job" posts={livePosts} />}
         {tab === 'community' && <Feed type="community-group" posts={livePosts} />}
         {tab === 'parking' && <LocalParkingComingSoon />}
-        {tab === 'profile' && <Profile onPost={openComposer} />}
+        {tab === 'profile' && <Profile onPost={openComposer} onPublished={() => setRefreshFlag(v => v + 1)} />}
         {composerOpen && <PostComposer initialType={composerType} onClose={() => setComposerOpen(false)} onSubmitted={() => { setComposerOpen(false); setRefreshFlag(v => v + 1) }} />}
       </Suspense>
       <BottomTabs active={tab} onChange={changeTab} />

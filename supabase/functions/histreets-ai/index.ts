@@ -86,10 +86,10 @@ async function residentMode(prompt:string,req:Request,origin:string|null){
   }
   const terms=[...intent.business_terms,...intent.categories].filter(Boolean);
   const safeTerms=terms.map(term=>term.toLowerCase().replace(/[^a-z0-9 £&-]/g," ").replace(/\s+/g," ").trim()).filter(Boolean).slice(0,6);
-  let businessQuery=db.from("businesses").select("id,name,category,description,address,lat,lng,opening_hours,verification_status,source").in("verification_status",["unclaimed","verified"]);
+  let businessQuery=db.from("businesses").select("id,name,category,description,address,lat,lng,opening_hours,verification_status,source,claimed_by").in("verification_status",["unclaimed","verified"]).or("source.in.(osm,overture,owner_registration,admin_registration,admin_manual,manual),claimed_by.not.is.null");
   if(safeTerms.length)businessQuery=businessQuery.or(safeTerms.flatMap(term=>[`name.ilike.%${term}%`,`category.ilike.%${term}%`,`description.ilike.%${term}%`]).join(","));
   if(intent.area)businessQuery=businessQuery.ilike("address",`%${intent.area}%`);
-  let postQuery=db.from("posts").select("id,business_id,type,title,body,category,expires_at,recurrence,lat,lng,details,business:businesses(name,category,address,lat,lng,source,verification_status)").eq("status","live").gt("expires_at",new Date().toISOString());
+  let postQuery=db.from("posts").select("id,business_id,type,title,body,category,starts_at,expires_at,recurrence,status,source,lat,lng,details,business:businesses(id,name,category,address,lat,lng,source,verification_status,claimed_by)").eq("status","live").gt("expires_at",new Date().toISOString());
   if(safeTerms.length)postQuery=postQuery.or(safeTerms.flatMap(term=>[`title.ilike.%${term}%`,`body.ilike.%${term}%`,`category.ilike.%${term}%`]).join(","));
   const [businessResult,postResult]=await Promise.all([
     businessQuery.limit(120),
@@ -97,9 +97,12 @@ async function residentMode(prompt:string,req:Request,origin:string|null){
   ]);
   if(businessResult.error||postResult.error){ console.error("AI source query failed",businessResult.error,postResult.error); return json({error:"Local data is temporarily unavailable. Please try the map again shortly."},503,origin); }
   const area=intent.area.toLowerCase();
-  const businesses=(businessResult.data||[]).map((row:any)=>({...row,_score:scoreText([row.name,row.category,row.description,row.address],terms)+(area&&String(row.address||"").toLowerCase().includes(area)?4:0)})).filter((row:any)=>row._score>0).sort((a:any,b:any)=>b._score-a._score).slice(0,6).map(({_score,...row}:any)=>row);
+  const approved=(row:any)=>row?.verification_status==="verified"&&(Boolean(row.claimed_by)||["owner_registration","admin_registration","admin_manual","manual"].includes(row.source))&&typeof row.lat==="number"&&typeof row.lng==="number"&&row.lat>=51.490&&row.lat<=51.565&&row.lng>=-0.030&&row.lng<=0.100;
+  const publicBusiness=(row:any)=>{if(!row)return null;const {claimed_by,...safe}=row;return {...safe,is_claimed:Boolean(claimed_by)};};
+  const publicDirectory=(row:any)=>approved(row)||(row?.verification_status==='unclaimed'&&!row.claimed_by&&['osm','overture'].includes(row.source)&&typeof row.lat==='number'&&typeof row.lng==='number'&&row.lat>=51.490&&row.lat<=51.565&&row.lng>=-0.030&&row.lng<=0.100);
+  const businesses=(businessResult.data||[]).filter(publicDirectory).map((row:any)=>({...publicBusiness(row),_score:scoreText([row.name,row.category,row.description,row.address],terms)+(area&&String(row.address||"").toLowerCase().includes(area)?4:0)})).filter((row:any)=>row._score>0).sort((a:any,b:any)=>b._score-a._score).slice(0,6).map(({_score,...row}:any)=>row);
   const desiredTypes=new Set(intent.post_types);
-  const posts=(postResult.data||[]).map((row:any)=>{ const business=Array.isArray(row.business)?row.business[0]:row.business; return {...row,business,lat:row.lat??business?.lat,lng:row.lng??business?.lng}; }).filter((row:any)=>!desiredTypes.size||desiredTypes.has(row.type)).map((row:any)=>({...row,_score:scoreText([row.title,row.body,row.category,row.business?.name,row.business?.category,row.business?.address],terms)+(area&&String(row.business?.address||"").toLowerCase().includes(area)?4:0)})).filter((row:any)=>row._score>0||desiredTypes.has(row.type)).sort((a:any,b:any)=>b._score-a._score).slice(0,8).map(({_score,...row}:any)=>row);
+  const posts=(postResult.data||[]).map((row:any)=>{ const business=Array.isArray(row.business)?row.business[0]:row.business; if(row.business_id?!approved(business):!["community","free_meal"].includes(row.type))return null; return {...row,business:publicBusiness(business),lat:row.lat??business?.lat,lng:row.lng??business?.lng}; }).filter((row:any)=>row&&(!desiredTypes.size||desiredTypes.has(row.type))).map((row:any)=>({...row,_score:scoreText([row.title,row.body,row.category,row.business?.name,row.business?.category,row.business?.address],terms)+(area&&String(row.business?.address||"").toLowerCase().includes(area)?4:0)})).filter((row:any)=>row._score>0||desiredTypes.has(row.type)).sort((a:any,b:any)=>b._score-a._score).slice(0,8).map(({_score,...row}:any)=>row);
   if(intent.area&&intent.commercial_signal_category){ try{ await db.rpc("record_ai_opportunity_signal",{p_area:intent.area,p_category:intent.commercial_signal_category}); }catch{} }
   const pieces:string[]=[];
   if(isSensitive)pieces.push("For privacy, I handled this request without sending it to external AI.");

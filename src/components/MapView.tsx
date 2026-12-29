@@ -520,7 +520,7 @@ export default function MapView({ posts }: { posts: Post[] }) {
         minZoom: 12.1,
         maxZoom: 19,
         maxBounds: [[NEWHAM_BOUNDS.west, NEWHAM_BOUNDS.south], [NEWHAM_BOUNDS.east, NEWHAM_BOUNDS.north]],
-        attributionControl: { compact: true },
+        attributionControl: { compact: true, customAttribution: 'Directory data: <a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noopener noreferrer">Overture Maps</a> and official public sources' },
       })
     } catch (error) {
       console.warn('HiStreets map is unavailable; using the directory fallback.', error)

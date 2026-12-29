@@ -127,7 +127,7 @@ export default function BusinessDetailSheet({ business, posts }: { business: Bus
         {fsaBadge(business)}
       </div>
 
-      {!isVerified && <p className="trust">Public directory information{business.source === 'osm' ? ' · OpenStreetMap' : business.source === 'overture' ? ' · Overture Maps' : ''}. Confirm details with the business.</p>}
+      {!isVerified && <p className="trust">Public directory information. Sources include OpenStreetMap, <a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noopener noreferrer">Overture Maps and its contributors</a>, and official public records. Confirm details with the business.</p>}
       {business.fsa_rating_date && business.fsa_rating != null && Number(business.fsa_match_confidence || 0) >= 0.85 && <p className="trust">Food hygiene source: Food Standards Agency · Rated on {new Date(business.fsa_rating_date).toLocaleDateString()}</p>}
     </>
   )

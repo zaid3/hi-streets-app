@@ -6,7 +6,7 @@ import type { Map as MapLibre } from 'maplibre-gl'
 import mapWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import { CircleAlert, LocateFixed, Search, Store } from 'lucide-react'
 import { fetchBusinessById, loadBusinessesGeoJson, loadNewhamBoundaryGeoJson } from '../lib/data'
-import { isApprovedBusinessListing } from '../lib/publicDiscovery'
+import { isApprovedBusinessListing, offerPinFeatures, offerChoicesAtLocation } from '../lib/publicDiscovery'
 import { getReliableUserPosition, locationErrorMessage } from '../lib/geolocation'
 import { MAP_STYLE_URL, NEWHAM_BOUNDS, NEWHAM_CENTER } from '../lib/newham'
 import {
@@ -325,7 +325,7 @@ export default function MapView({ posts }: { posts: Post[] }) {
     if (!map) return
     setGeoJson(map, 'businesses', nextBusinesses)
     setGeoJson(map, 'business-dots', nextBusinesses)
-    setGeoJson(map, 'active-offers', { type: 'FeatureCollection', features: nextBusinesses.features.filter(f => f.properties?.has_offer === true) })
+    setGeoJson(map, 'active-offers', { type: 'FeatureCollection', features: offerPinFeatures(nextBusinesses.features) })
     setGeoJson(map, 'user-location', userLocationData(nextUserPoint))
   }
 
@@ -539,9 +539,11 @@ export default function MapView({ posts }: { posts: Post[] }) {
         map.addLayer({ id: 'business-pins', type: 'symbol', source: 'businesses', filter: ['!', ['has', 'point_count']], layout: { 'icon-image': markerIconExpression(), 'icon-size': 0.64, 'icon-allow-overlap': false } } as any)
         map.addLayer({ id: 'business-action-badges', type: 'symbol', source: 'businesses', filter: ['all', ['!', ['has', 'point_count']], ['!=', ['get', 'primary_kind'], ''], ['!=', ['get', 'primary_kind'], 'offer']], layout: { 'icon-image': actionBadgeExpression, 'icon-size': 0.44, 'icon-offset': [18, -18], 'icon-allow-overlap': true } } as any)
         // Offers have an independent, unclustered layer so a dense directory cannot hide them.
-        map.addSource('active-offers', { type: 'geojson', data: { type: 'FeatureCollection', features: businessesGeoJsonRef.current.features.filter(f => f.properties?.has_offer === true) } as any })
+        map.addSource('active-offers', { type: 'geojson', data: { type: 'FeatureCollection', features: offerPinFeatures(businessesGeoJsonRef.current.features) } as any })
+        map.addLayer({ id: 'active-offer-pulse', type: 'circle', source: 'active-offers', paint: { 'circle-radius': 20, 'circle-color': '#F2762E', 'circle-opacity': 0, 'circle-stroke-color': '#F2762E', 'circle-stroke-width': 2.5, 'circle-stroke-opacity': 0.55 } } as any)
         map.addLayer({ id: 'active-offer-halos', type: 'circle', source: 'active-offers', paint: { 'circle-radius': 15, 'circle-color': '#F2762E', 'circle-opacity': 0.22, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5 } } as any)
         map.addLayer({ id: 'active-offer-pins', type: 'symbol', source: 'active-offers', layout: { 'icon-image': 'offer-icon', 'icon-size': 0.72, 'icon-allow-overlap': true, 'icon-ignore-placement': true } } as any)
+        map.addLayer({ id: 'active-offer-count', type: 'symbol', source: 'active-offers', filter: ['>', ['get', 'offer_count'], 1], layout: { 'text-field': ['to-string', ['get', 'offer_count']], 'text-size': 13, 'text-offset': [1.1, -1.1], 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': '#ffffff', 'text-halo-color': '#9A4318', 'text-halo-width': 3 } } as any)
         map.addSource('user-location', { type: 'geojson', data: userLocationData(userPoint) as any })
         map.addLayer({ id: 'user-location-pulse', type: 'circle', source: 'user-location', paint: { 'circle-radius': 18, 'circle-color': '#2D6CDF', 'circle-opacity': 0.2 } } as any)
         map.addLayer({ id: 'user-location-dot', type: 'circle', source: 'user-location', paint: { 'circle-radius': 7, 'circle-color': '#2D6CDF', 'circle-stroke-width': 3, 'circle-stroke-color': '#ffffff' } } as any)
@@ -550,19 +552,17 @@ export default function MapView({ posts }: { posts: Post[] }) {
         requestAnimationFrame(() => applyMapData(businessesGeoJsonRef.current, userPoint))
 
         map.on('click', async event => {
-          const activeOffers = map.queryRenderedFeatures(event.point, { layers: ['active-offer-pins','active-offer-halos'] })
+          const activeOffers = map.queryRenderedFeatures(event.point, { layers: ['active-offer-count','active-offer-pins','active-offer-halos'] })
           const features = activeOffers.length ? activeOffers : map.queryRenderedFeatures(event.point, { layers: ['business-action-badges', 'business-pins', 'business-clusters'] })
           const feature = features[0]
           if (!feature) return
 
           if (activeOffers.length) {
-            const point = featureCoords(feature)
-            // Businesses sharing a real registered-office location remain separately selectable.
-            const choices = point ? businessesGeoJsonRef.current.features.filter(row => {
-              const coords = featureCoords(row)
-              return row.properties?.has_offer === true && coords && Math.abs(coords[0]-point[0]) < 0.000001 && Math.abs(coords[1]-point[1]) < 0.000001
-            }).map(row => ({ id: String(row.properties?.id || row.id), name: String(row.properties?.name || ''), coords: featureCoords(row)! })) : []
+            const markerId = String(feature.properties?.id || feature.id || '')
+            // Rendered tile coordinates can be rounded; resolve the original point by ID.
+            const choices = offerChoicesAtLocation(businessesGeoJsonRef.current.features, markerId)
             if (choices.length > 1) { setSelected(null); setOfferChoices(choices); return }
+            if (choices.length === 1) { await openBusinessById(choices[0].id, choices[0].coords); return }
           }
           if (feature.layer.id === 'business-clusters') {
             const clusterId = feature.properties?.cluster_id
@@ -580,7 +580,7 @@ export default function MapView({ posts }: { posts: Post[] }) {
           await openBusinessById(id, featureCoords(feature))
         })
 
-        ;['business-clusters', 'business-pins', 'business-action-badges', 'active-offer-pins','active-offer-halos'].forEach(layer => {
+        ;['business-clusters', 'business-pins', 'business-action-badges', 'active-offer-count','active-offer-pins','active-offer-halos'].forEach(layer => {
           map.on('mouseenter', layer, () => { map.getCanvas().style.cursor = 'pointer' })
           map.on('mouseleave', layer, () => { map.getCanvas().style.cursor = '' })
         })
@@ -603,6 +603,50 @@ export default function MapView({ posts }: { posts: Post[] }) {
     if (!mapReady) return
     applyMapData(visibleBusinesses, userPoint)
   }, [mapReady, visibleBusinesses, userPoint])
+
+  // Animate only live offer rings. Never animate directory pins, honour reduced motion,
+  // pause off-screen documents, and throttle style updates to conserve mobile battery.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!mapReady || !map || !map.getLayer('active-offer-pulse')) return
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const hasOffers = offerPinFeatures(visibleBusinesses.features).length > 0
+    let frame = 0
+    let last = 0
+    let start = 0
+    function paint(radius: number, opacity: number) {
+      if (!map?.getLayer('active-offer-pulse')) return
+      map.setPaintProperty('active-offer-pulse', 'circle-radius', radius)
+      map.setPaintProperty('active-offer-pulse', 'circle-stroke-opacity', opacity)
+    }
+    function tick(now: number) {
+      if (document.hidden || reducedMotion.matches || !hasOffers) { frame = 0; return }
+      if (!start) start = now
+      if (now - last >= 55) {
+        const phase = ((now - start) % 2200) / 2200
+        paint(18 + 17 * phase, 0.65 * (1 - phase))
+        last = now
+      }
+      frame = requestAnimationFrame(tick)
+    }
+    function sync() {
+      if (frame) cancelAnimationFrame(frame)
+      frame = 0
+      start = 0
+      last = 0
+      if (document.hidden || reducedMotion.matches || !hasOffers) paint(20, 0.35)
+      else frame = requestAnimationFrame(tick)
+    }
+    reducedMotion.addEventListener('change', sync)
+    document.addEventListener('visibilitychange', sync)
+    sync()
+    return () => {
+      if (frame) cancelAnimationFrame(frame)
+      reducedMotion.removeEventListener('change', sync)
+      document.removeEventListener('visibilitychange', sync)
+    }
+  }, [mapReady, visibleBusinesses])
+
 
   return (
     <section className="map-screen">

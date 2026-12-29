@@ -1,4 +1,6 @@
 import { supabase, supabaseConfigured } from './supabase'
+import { isApprovedBusinessListing } from './publicDiscovery'
+import { inNewham } from './newham'
 import type { Business, Post, PostType } from '../types'
 
 export type AskHiStreetsResponse = {
@@ -71,7 +73,15 @@ export async function askHiStreets(prompt: string): Promise<AskHiStreetsResponse
   })
   if (error) throw new Error(messageFromError(error, 'HiStreets AI is temporarily unavailable.'))
   if (data?.error) throw new Error(String(data.error))
-  return data as AskHiStreetsResponse
+  const result = data as AskHiStreetsResponse
+  const businesses = (result.businesses || []).filter(b => isApprovedBusinessListing(b) && inNewham(b.lat, b.lng))
+  const posts = (result.posts || []).filter(p => (p.status === 'live' || p.status === undefined) && Date.parse(p.expires_at) > Date.now() &&
+    (p.business_id ? isApprovedBusinessListing(p.business) && inNewham(p.business?.lat, p.business?.lng) : p.type === 'community' || p.type === 'free_meal'))
+  // Do not repeat a legacy provider's count if it included hidden rows.
+  const answer = businesses.length !== (result.businesses || []).length || posts.length !== (result.posts || []).length
+    ? businesses.length || posts.length ? `Found ${businesses.length + posts.length} approved local results.` : 'No approved local results found. Try a broader category or postcode.'
+    : result.answer
+  return { ...result, businesses, posts, answer }
 }
 
 export async function draftBusinessPost(prompt: string, businessId: string): Promise<BusinessCopilotResponse> {

@@ -54,7 +54,7 @@ const categoryOptions: Array<{ key: LayerFilter; label: string }> = [
   { key: 'shops', label: 'Retail shops' },
   { key: 'beauty', label: 'Beauty & barbers' },
   { key: 'health', label: 'Health, pharmacy & dental' },
-  { key: 'professional', label: 'Accountants, solicitors & estate agents' },
+  { key: 'professional', label: 'Professional services' },
   { key: 'services', label: 'Mechanics, repair, laundry & services' },
 ]
 
@@ -82,6 +82,7 @@ function categoryInfo(category?: string, name?: string): CategoryInfo {
   if (/pharmacy|chemist|dentist|dental|optician|clinic|doctor|gp|health|medical|therapy|physio/.test(text)) return info('health', 'health', 'Health', '✚', 'health pharmacy dental clinic')
   if (/solicitor|lawyer|legal|immigration|notary/.test(text)) return info('professional', 'solicitor', 'Solicitor / legal', '⚖', 'solicitor legal immigration')
   if (/accountant|accounting|tax|book.?keeping|payroll/.test(text)) return info('professional', 'accountant', 'Accountant', '£', 'accountant tax payroll')
+  if (/consultancy|consulting|consultant|software|web design|website|technology|digital marketing|it service/.test(text)) return info('professional', 'service', 'Professional services', '•', 'consulting consultancy technology software website web design')
   if (/mechanic|garage|mot|car repair|vehicle|tyre|auto|car wash/.test(text)) return info('service', 'mechanic', 'Mechanic / vehicle', '🔧', 'mechanic garage mot car repair')
   if (/laundry|dry.?clean|repair|printing|travel|post|courier|plumber|electrician/.test(text)) return info('service', 'service', 'Local service', '•', 'service repair laundry printing travel')
   if (/school|college|education|tuition|training|church|mosque|temple|charity|community|support/.test(text)) return info('community_place', 'community-service', 'Community place', '🤝', 'community charity support education')
@@ -199,9 +200,9 @@ function enrichBusinessGeoJson(data: FeatureCollection, postKinds: BusinessPostK
       const address = String(props.address || '')
       const kinds = postKinds[id] || { offer: false, job: false, community: false }
       const details = categoryInfo(category, name)
-      const hasOffer = Boolean(props.has_offer) || kinds.offer
-      const hasJob = Boolean(props.has_job) || kinds.job
-      const hasCommunity = Boolean(props.has_community) || kinds.community
+      const hasOffer = props.has_offer === true || kinds.offer
+      const hasJob = props.has_job === true || kinds.job
+      const hasCommunity = props.has_community === true || kinds.community
       const primaryKind = hasOffer ? 'offer' : hasJob ? 'job' : hasCommunity ? 'community' : ''
       return { ...feature, properties: { ...props, category_group: details.group, marker_icon: details.marker, category_label: details.label, category_icon: details.icon, has_offer: hasOffer, has_job: hasJob, has_community: hasCommunity, primary_kind: primaryKind, searchable: `${name} ${category} ${address} ${details.group} ${details.label} ${details.aliases}`.toLowerCase() } }
     }),
@@ -472,19 +473,18 @@ export default function MapView({ posts }: { posts: Post[] }) {
   }
 
   useEffect(() => {
+    let cancelled = false
     loadBusinessesGeoJson().then(data => {
-      const enriched = enrichBusinessGeoJson(data, businessPostKinds)
-      businessesGeoJsonRef.current = enriched
-      setBusinessesGeoJson(data)
-      requestAnimationFrame(() => applyMapData(enriched, userPoint))
-    }).catch(() => setLocationStatus('Could not load the business map data. The base map and postcode search are still available.'))
-    // Business data is loaded once. Post badges update locally from the posts prop.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+      if (!cancelled) setBusinessesGeoJson(data)
+    }).catch(() => {
+      if (!cancelled) setLocationStatus('Could not load the business map data. The base map and postcode search are still available.')
+    })
+    return () => { cancelled = true }
   }, [])
 
   useEffect(() => {
-    businessesGeoJsonRef.current = enrichedBusinesses
-  }, [enrichedBusinesses])
+    businessesGeoJsonRef.current = visibleBusinesses
+  }, [visibleBusinesses])
 
   useEffect(() => {
     if (!nodeRef.current || mapRef.current) return

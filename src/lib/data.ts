@@ -1,5 +1,6 @@
 import { supabase, supabaseConfigured } from './supabase'
 import { inNewham } from './newham'
+import { approvedMapFeatures, isApprovedBusinessListing } from './publicDiscovery'
 import type { Business, BusinessClaimOption, BusinessEvidenceKind, BusinessProfileInput, BusinessRegistrationInput, BusinessVerificationEvidence, ClaimMethod, JobApplication, ParkingPoint, Post, PostDetails, Role, SuperAdminBusinessRow, SuperAdminOverview, SuperAdminPostRow } from '../types'
 import { loadWorkspaceRefs } from './workspaces'
 
@@ -17,9 +18,9 @@ export const emptyStateText = {
 
 export async function loadBusinesses(): Promise<Business[]> {
   if (!supabaseConfigured || !supabase) return []
-  const { data, error } = await supabase.from('businesses_public').select(businessSelect).limit(500)
+  const { data, error } = await supabase.from('businesses_public').select(businessSelect).eq('verification_status', 'verified').limit(500)
   if (error || !data) return []
-  return (data as Business[]).filter(b => inNewham(b.lat, b.lng))
+  return (data as Business[]).filter(b => isApprovedBusinessListing(b) && inNewham(b.lat, b.lng))
 }
 
 export async function loadMyBusinesses(): Promise<Business[]> {
@@ -142,8 +143,27 @@ export async function loadBusinessesGeoJson(): Promise<FeatureCollection> {
   if (!supabaseConfigured || !supabase) return { type: 'FeatureCollection', features: [] }
   const { data, error } = await supabase.rpc('businesses_geojson')
   if (error) throw error
-  if (!data) return { type: 'FeatureCollection', features: [] }
-  return data as FeatureCollection
+  if (!data || typeof data !== 'object' || data.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
+    throw new Error('Business map data is unavailable')
+  }
+  // Older RPCs omit source, but verified admin registrations without an owner can
+  // still be listed. Resolve only those ambiguous verified rows using the public view.
+  const unresolved = data.features.filter((feature: any) => feature?.properties?.verification_status === 'verified' &&
+    feature.properties.is_claimed !== true && typeof feature.properties.source !== 'string' &&
+    typeof feature.properties.id === 'string')
+  const ids = [...new Set<string>(unresolved.map((feature: any) => feature.properties.id))]
+  const registrationSources = new Map<string, { source: string; is_claimed: boolean }>()
+  for (let index = 0; index < ids.length; index += 100) {
+    const { data: rows, error: lookupError } = await supabase.from('businesses_public')
+      .select('id,source,is_claimed').eq('verification_status', 'verified').in('id', ids.slice(index, index + 100))
+    if (lookupError) throw lookupError
+    for (const row of rows || []) registrationSources.set(row.id, { source: row.source, is_claimed: row.is_claimed === true })
+  }
+  const resolved = data.features.map((feature: any) => {
+    const approval = registrationSources.get(feature?.properties?.id)
+    return approval ? { ...feature, properties: { ...feature.properties, ...approval } } : feature
+  })
+  return { type: 'FeatureCollection', features: approvedMapFeatures(resolved) }
 }
 
 export async function loadNewhamBoundaryGeoJson(): Promise<FeatureCollection> {
@@ -156,10 +176,14 @@ export async function loadNewhamBoundaryGeoJson(): Promise<FeatureCollection> {
 export async function fetchBusinessById(id: string): Promise<Business | null> {
   if (!supabaseConfigured || !supabase) return null
   const rpc = await supabase.rpc('business_detail', { p_business_id: id })
-  if (!rpc.error && rpc.data) return rpc.data as Business
+  if (!rpc.error && rpc.data) {
+    const business = rpc.data as Business
+    return isApprovedBusinessListing(business) && inNewham(business.lat, business.lng) ? business : null
+  }
   const { data, error } = await supabase.from('businesses_public').select(businessSelect).eq('id', id).maybeSingle()
   if (error || !data) return null
-  return data as Business
+  const business = data as Business
+  return isApprovedBusinessListing(business) && inNewham(business.lat, business.lng) ? business : null
 }
 
 export async function fetchBusinessClaimOption(id: string): Promise<BusinessClaimOption | null> {
@@ -230,7 +254,10 @@ export async function loadPosts(type?: Post['type']): Promise<Post[]> {
   const { data, error } = await query
   if (error) throw error
   if (!data) return []
-  return data.map((row: any) => ({
+  return data.filter((row: any) => row.business_id
+    ? row.business_verification_status === 'verified' && Boolean(row.business_name) &&
+      inNewham(row.business_lat, row.business_lng)
+    : row.type === 'community' || row.type === 'free_meal').map((row: any) => ({
     id: row.id,
     business_id: row.business_id,
     type: row.type,
@@ -247,7 +274,7 @@ export async function loadPosts(type?: Post['type']): Promise<Post[]> {
     source: row.source,
     lat: row.lat ?? row.business_lat,
     lng: row.lng ?? row.business_lng,
-    business: row.business_id ? { id: row.business_id, name: row.business_name, category: row.business_category, address: row.business_address, phone: row.business_phone, website: row.business_website, whatsapp: row.business_whatsapp, lat: row.business_lat, lng: row.business_lng, verification_status: row.business_verification_status || 'verified', source: row.business_source || 'owner_registration' } : null,
+    business: row.business_id ? { id: row.business_id, name: row.business_name, category: row.business_category, address: row.business_address, phone: row.business_phone, website: row.business_website, whatsapp: row.business_whatsapp, lat: row.business_lat, lng: row.business_lng, verification_status: row.business_verification_status, source: row.business_source } : null,
   }))
 }
 

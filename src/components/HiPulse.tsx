@@ -93,7 +93,7 @@ export default function HiPulse({ posts, postsLoading = false, postsError = '', 
                 <div className="hipulse-score-copy">
                   <span className="hipulse-state">{snapshot.label} · Platform snapshot</span>
                   <h3>{snapshot.headline}</h3>
-                  <p>Based on loaded public posts and map listings. Listings can be unclaimed.</p>
+                  <p>Based on current public posts and approved, verified map listings.</p>
                 </div>
               </div>
             </div>
@@ -127,7 +127,7 @@ export default function HiPulse({ posts, postsLoading = false, postsError = '', 
               </button>
             </div>
             </>}
-            <p className="hipulse-disclaimer">HiPulse combines map coverage and activity in the latest 100 public posts loaded by the app. Map listings are not a count of verified owners or users. It is not an official council statistic, ranking or forecast.</p>
+            <p className="hipulse-disclaimer">HiPulse combines map coverage and activity in the latest 100 public posts loaded by the app. Approved map listings are not a count of active users or paying customers. It is not an official council statistic, ranking or forecast.</p>
           </section>
         </div>
       )}

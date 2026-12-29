@@ -49,7 +49,7 @@ Business owners can describe an offer or job in simple words and receive an AI-a
 
 HiPulse is an explainable 0–100 signal combining current offers, jobs and community posts with public map coverage and category diversity. The score shows four separate contributions: activity (40 points), diversity (20), coverage (20) and balance (20). Each contribution is capped and visible, with links to the underlying posts or map.
 
-Map listings can be unclaimed and must not be counted as verified owners, users or customers. HiPulse describes the data loaded by the app; a listing-only snapshot can have coverage points even when there are no live posts.
+Public discovery includes approved, verified business listings only. Imported or unclaimed directory records remain available for authorised claiming and moderation, not public map discovery. HiPulse counts the approved listings loaded by the app, not active users or customers.
 
 HiPulse is a **HiStreets product signal**. It is not an official London Borough of Newham statistic, economic forecast or neighbourhood ranking. See [docs/hipulse.md](docs/hipulse.md) for the scoring model and limitations.
 
@@ -102,7 +102,7 @@ See [the product vision and implementation record](docs/global-talent-product-vi
 Current design principles include:
 
 - public resident browsing without account creation
-- public map listings that may be unclaimed, with separate ownership verification and posting controls
+- approved public map listings, with separate ownership verification and posting controls
 - Newham geographic enforcement for relevant registration and map flows
 - private job CV storage
 - private business-verification evidence

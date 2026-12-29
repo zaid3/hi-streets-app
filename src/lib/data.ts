@@ -1,6 +1,6 @@
 import { supabase, supabaseConfigured } from './supabase'
 import { inNewham } from './newham'
-import { approvedMapFeatures, isApprovedBusinessListing } from './publicDiscovery'
+import { publicMapFeatures, isPublicDiscoveryListing } from './publicDiscovery'
 import type { Business, BusinessClaimOption, BusinessEvidenceKind, BusinessProfileInput, BusinessRegistrationInput, BusinessVerificationEvidence, ClaimMethod, JobApplication, ParkingPoint, Post, PostDetails, Role, SuperAdminBusinessRow, SuperAdminOverview, SuperAdminPostRow } from '../types'
 import { loadWorkspaceRefs } from './workspaces'
 
@@ -18,9 +18,9 @@ export const emptyStateText = {
 
 export async function loadBusinesses(): Promise<Business[]> {
   if (!supabaseConfigured || !supabase) return []
-  const { data, error } = await supabase.from('businesses_public').select(businessSelect).eq('verification_status', 'verified').limit(500)
+  const { data, error } = await supabase.from('businesses_public').select(businessSelect).in('verification_status', ['unclaimed', 'verified']).limit(500)
   if (error || !data) return []
-  return (data as Business[]).filter(b => isApprovedBusinessListing(b) && inNewham(b.lat, b.lng))
+  return (data as Business[]).filter(b => isPublicDiscoveryListing(b) && inNewham(b.lat, b.lng))
 }
 
 export async function loadMyBusinesses(): Promise<Business[]> {
@@ -163,7 +163,7 @@ export async function loadBusinessesGeoJson(): Promise<FeatureCollection> {
     const approval = registrationSources.get(feature?.properties?.id)
     return approval ? { ...feature, properties: { ...feature.properties, ...approval } } : feature
   })
-  return { type: 'FeatureCollection', features: approvedMapFeatures(resolved) }
+  return { type: 'FeatureCollection', features: publicMapFeatures(resolved) }
 }
 
 export async function loadNewhamBoundaryGeoJson(): Promise<FeatureCollection> {
@@ -178,12 +178,12 @@ export async function fetchBusinessById(id: string): Promise<Business | null> {
   const rpc = await supabase.rpc('business_detail', { p_business_id: id })
   if (!rpc.error && rpc.data) {
     const business = rpc.data as Business
-    return isApprovedBusinessListing(business) && inNewham(business.lat, business.lng) ? business : null
+    return isPublicDiscoveryListing(business) && inNewham(business.lat, business.lng) ? business : null
   }
   const { data, error } = await supabase.from('businesses_public').select(businessSelect).eq('id', id).maybeSingle()
   if (error || !data) return null
   const business = data as Business
-  return isApprovedBusinessListing(business) && inNewham(business.lat, business.lng) ? business : null
+  return isPublicDiscoveryListing(business) && inNewham(business.lat, business.lng) ? business : null
 }
 
 export async function fetchBusinessClaimOption(id: string): Promise<BusinessClaimOption | null> {

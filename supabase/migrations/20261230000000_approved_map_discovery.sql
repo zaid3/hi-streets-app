@@ -1,4 +1,4 @@
--- Public discovery intentionally hides unapproved records while preserving the separate ownership/claim workflow.
+-- Public discovery shows sourced directory entries and approved businesses, not pending or contested records.
 -- Reuse the existing marketplace gate; no business or post records are deleted.
 
 create or replace function public.businesses_geojson() returns jsonb
@@ -31,7 +31,7 @@ as $$
             (case when coalesce(nullif(trim(b.phone), ''), '') <> '' then 3 else 0 end) +
             (case when coalesce(nullif(trim(b.website), ''), '') <> '' then 2 else 0 end) +
             (case when coalesce(nullif(trim(b.opening_hours), ''), '') <> '' then 3 else 0 end),
-          'has_offer', exists (
+          'has_offer', public.is_public_histreets_business(b.verification_status,b.source,b.claimed_by) and exists (
             select 1 from public.posts p
             where p.business_id = b.id
               and p.status='live'
@@ -39,7 +39,7 @@ as $$
               and (p.starts_at is null or p.starts_at <= now())
               and p.type='offer'
           ),
-          'has_job', exists (
+          'has_job', public.is_public_histreets_business(b.verification_status,b.source,b.claimed_by) and exists (
             select 1 from public.posts p
             where p.business_id = b.id
               and p.status='live'
@@ -47,7 +47,7 @@ as $$
               and (p.starts_at is null or p.starts_at <= now())
               and p.type='job'
           ),
-          'has_community', exists (
+          'has_community', public.is_public_histreets_business(b.verification_status,b.source,b.claimed_by) and exists (
             select 1 from public.posts p
             where p.business_id = b.id
               and p.status='live'
@@ -61,7 +61,8 @@ as $$
     ), '[]'::jsonb)
   )
   from public.businesses b
-  where public.is_public_histreets_business(b.verification_status,b.source,b.claimed_by)
+  where (public.is_public_histreets_business(b.verification_status,b.source,b.claimed_by)
+    or (b.verification_status = 'unclaimed' and b.claimed_by is null and b.source in ('osm','overture')))
     and (
       not exists (select 1 from public.boundaries where name='Newham')
       or st_contains((select geom from public.boundaries where name='Newham'), b.geom)

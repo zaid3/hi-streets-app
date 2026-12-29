@@ -1,14 +1,17 @@
-# Approved public discovery
+# Public directory and approved offers
 
-Public map pins, map search, directory fallback and HiPulse use the same approved dataset. A listing must be verified and claimed or intentionally registered by an owner or admin (matching the marketplace approval gate). Invalid coordinates, duplicated pins, missing identity fields and unapproved records are excluded. Existing claimable-directory and moderation records are preserved.
+Public map pins, search, directory fallback and HiPulse share the same eligibility rules. Sourced public directory entries are visible for discovery without being counted as approved participants. Pending, contested, revoked, rejected, invalid and duplicated listings are hidden. Approved businesses can publish live offers; raw directory records cannot. Ownership claims and moderation records are preserved.
 
-The application also rejects legacy detail responses and AI results that do not meet the approval rules. Raw imported directory records are not proof of business adoption. HiPulse coverage may fall substantially when unclaimed listings are hidden; this is an expected correction, not a loss of underlying records.
+The public interface uses “Public directory” and “Approved business” rather than unclaimed status labels. Data source and limitations remain clear. HiPulse coverage is directory coverage, not business participation, customers, or users.
 
 ## Rollout
 
-1. Run the migration `20261230000000_approved_map_discovery.sql` against a staging database with representative data and inspect verified, pending and unclaimed rows.
-2. Deploy the `histreets-ai` Edge Function. Verify returned business records do not disclose `claimed_by` identifiers. Check that the AI does not return unapproved listings or their posts.
-3. Build and deploy the web app. Exercise map, search, fallback, verified business detail, and approved live offers. Confirm claim and admin workflows remain available.
-4. The app also filters old RPC payloads as a safety measure. An unclaimed imported directory is intentionally not visible; verified rows missing approval metadata are checked against the existing public business view. Existing public catalogue endpoints are not an access-control boundary for sensitive data and should not contain private information.
+1. Validate the map RPC migration against representative data, then deploy it.
+2. Deploy the `histreets-ai` Edge Function, check approved posts and sourced directory results, and confirm it never exposes owner identifiers.
+3. Build and deploy the web app. Exercise map, search, fallback, neutral directory details, approved offers, and privacy/reporting controls.
 
-No offers or business registrations are seeded by this change. Real offers must be published by an authorised owner or admin and have a valid expiry.
+The legacy map response may omit source; the client accepts an explicitly unclaimed directory row with no claim only from that existing public RPC. The updated server includes explicit source and applies the same gate. The app does not manufacture business details or offers. Real offers must be authorised and expire.
+
+## Super-admin publishing
+
+The new Founder Console Publish offers section can search a genuine directory listing, record the business's permission and approve it for authorised posting, or register a locally based business from its public details. Only super-admin accounts can call the related RPCs. A postcode-centred registration is explicitly approximate. The offer wrapper requires the authorised business, actual title/description, redemption instructions, expiry and a private authorisation reference; applies the existing post safety checks; prevents duplicate current offers; and records an audit event. It does not claim the business or grant ownership. The same location can contain multiple active offers and the map presents an offer chooser.

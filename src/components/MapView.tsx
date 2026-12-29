@@ -6,6 +6,7 @@ import type { Map as MapLibre } from 'maplibre-gl'
 import mapWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import { CircleAlert, LocateFixed, Search, Store } from 'lucide-react'
 import { fetchBusinessById, loadBusinessesGeoJson, loadNewhamBoundaryGeoJson } from '../lib/data'
+import { isApprovedBusinessListing } from '../lib/publicDiscovery'
 import { getReliableUserPosition, locationErrorMessage } from '../lib/geolocation'
 import { MAP_STYLE_URL, NEWHAM_BOUNDS, NEWHAM_CENTER } from '../lib/newham'
 import {
@@ -200,9 +201,10 @@ function enrichBusinessGeoJson(data: FeatureCollection, postKinds: BusinessPostK
       const address = String(props.address || '')
       const kinds = postKinds[id] || { offer: false, job: false, community: false }
       const details = categoryInfo(category, name)
-      const hasOffer = props.has_offer === true || kinds.offer
-      const hasJob = props.has_job === true || kinds.job
-      const hasCommunity = props.has_community === true || kinds.community
+      const approved = isApprovedBusinessListing(props)
+      const hasOffer = approved && (props.has_offer === true || kinds.offer)
+      const hasJob = approved && (props.has_job === true || kinds.job)
+      const hasCommunity = approved && (props.has_community === true || kinds.community)
       const primaryKind = hasOffer ? 'offer' : hasJob ? 'job' : hasCommunity ? 'community' : ''
       return { ...feature, properties: { ...props, category_group: details.group, marker_icon: details.marker, category_label: details.label, category_icon: details.icon, has_offer: hasOffer, has_job: hasJob, has_community: hasCommunity, primary_kind: primaryKind, searchable: `${name} ${category} ${address} ${details.group} ${details.label} ${details.aliases}`.toLowerCase() } }
     }),
@@ -302,6 +304,7 @@ export default function MapView({ posts }: { posts: Post[] }) {
   const businessesGeoJsonRef = useRef<FeatureCollection>(EMPTY_FC)
   const [businessesGeoJson, setBusinessesGeoJson] = useState<FeatureCollection>(EMPTY_FC)
   const [selected, setSelected] = useState<Business | null>(null)
+  const [offerChoices, setOfferChoices] = useState<Array<{ id: string; name: string; coords: [number, number] }>>([])
   const [filter, setFilter] = useState<LayerFilter>('all')
   const [searchTerm, setSearchTerm] = useState('')
   const [appliedSearch, setAppliedSearch] = useState('')
@@ -322,6 +325,7 @@ export default function MapView({ posts }: { posts: Post[] }) {
     if (!map) return
     setGeoJson(map, 'businesses', nextBusinesses)
     setGeoJson(map, 'business-dots', nextBusinesses)
+    setGeoJson(map, 'active-offers', { type: 'FeatureCollection', features: nextBusinesses.features.filter(f => f.properties?.has_offer === true) })
     setGeoJson(map, 'user-location', userLocationData(nextUserPoint))
   }
 
@@ -329,6 +333,7 @@ export default function MapView({ posts }: { posts: Post[] }) {
     if (!id || blockedBusinesses().includes(id)) return
     const business = await fetchBusinessById(id)
     if (!business || blockedBusinesses().includes(id)) return
+    setOfferChoices([])
     setSelected(business)
     const map = mapRef.current
     const point = coords || [business.lng, business.lat]
@@ -532,7 +537,11 @@ export default function MapView({ posts }: { posts: Post[] }) {
         map.addLayer({ id: 'business-clusters', type: 'circle', source: 'businesses', filter: ['has', 'point_count'], paint: { 'circle-color': '#0F6E6B', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2, 'circle-radius': ['step', ['get', 'point_count'], 16, 10, 22, 50, 28, 200, 34] } } as any)
         map.addLayer({ id: 'cluster-count', type: 'symbol', source: 'businesses', filter: ['has', 'point_count'], layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-size': 12 }, paint: { 'text-color': '#ffffff' } } as any)
         map.addLayer({ id: 'business-pins', type: 'symbol', source: 'businesses', filter: ['!', ['has', 'point_count']], layout: { 'icon-image': markerIconExpression(), 'icon-size': 0.64, 'icon-allow-overlap': false } } as any)
-        map.addLayer({ id: 'business-action-badges', type: 'symbol', source: 'businesses', filter: ['all', ['!', ['has', 'point_count']], ['!=', ['get', 'primary_kind'], '']], layout: { 'icon-image': actionBadgeExpression, 'icon-size': 0.44, 'icon-offset': [18, -18], 'icon-allow-overlap': true } } as any)
+        map.addLayer({ id: 'business-action-badges', type: 'symbol', source: 'businesses', filter: ['all', ['!', ['has', 'point_count']], ['!=', ['get', 'primary_kind'], ''], ['!=', ['get', 'primary_kind'], 'offer']], layout: { 'icon-image': actionBadgeExpression, 'icon-size': 0.44, 'icon-offset': [18, -18], 'icon-allow-overlap': true } } as any)
+        // Offers have an independent, unclustered layer so a dense directory cannot hide them.
+        map.addSource('active-offers', { type: 'geojson', data: { type: 'FeatureCollection', features: businessesGeoJsonRef.current.features.filter(f => f.properties?.has_offer === true) } as any })
+        map.addLayer({ id: 'active-offer-halos', type: 'circle', source: 'active-offers', paint: { 'circle-radius': 15, 'circle-color': '#F2762E', 'circle-opacity': 0.22, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5 } } as any)
+        map.addLayer({ id: 'active-offer-pins', type: 'symbol', source: 'active-offers', layout: { 'icon-image': 'offer-icon', 'icon-size': 0.72, 'icon-allow-overlap': true, 'icon-ignore-placement': true } } as any)
         map.addSource('user-location', { type: 'geojson', data: userLocationData(userPoint) as any })
         map.addLayer({ id: 'user-location-pulse', type: 'circle', source: 'user-location', paint: { 'circle-radius': 18, 'circle-color': '#2D6CDF', 'circle-opacity': 0.2 } } as any)
         map.addLayer({ id: 'user-location-dot', type: 'circle', source: 'user-location', paint: { 'circle-radius': 7, 'circle-color': '#2D6CDF', 'circle-stroke-width': 3, 'circle-stroke-color': '#ffffff' } } as any)
@@ -541,10 +550,20 @@ export default function MapView({ posts }: { posts: Post[] }) {
         requestAnimationFrame(() => applyMapData(businessesGeoJsonRef.current, userPoint))
 
         map.on('click', async event => {
-          const features = map.queryRenderedFeatures(event.point, { layers: ['business-action-badges', 'business-pins', 'business-clusters'] })
+          const activeOffers = map.queryRenderedFeatures(event.point, { layers: ['active-offer-pins','active-offer-halos'] })
+          const features = activeOffers.length ? activeOffers : map.queryRenderedFeatures(event.point, { layers: ['business-action-badges', 'business-pins', 'business-clusters'] })
           const feature = features[0]
           if (!feature) return
 
+          if (activeOffers.length) {
+            const point = featureCoords(feature)
+            // Businesses sharing a real registered-office location remain separately selectable.
+            const choices = point ? businessesGeoJsonRef.current.features.filter(row => {
+              const coords = featureCoords(row)
+              return row.properties?.has_offer === true && coords && Math.abs(coords[0]-point[0]) < 0.000001 && Math.abs(coords[1]-point[1]) < 0.000001
+            }).map(row => ({ id: String(row.properties?.id || row.id), name: String(row.properties?.name || ''), coords: featureCoords(row)! })) : []
+            if (choices.length > 1) { setSelected(null); setOfferChoices(choices); return }
+          }
           if (feature.layer.id === 'business-clusters') {
             const clusterId = feature.properties?.cluster_id
             const source = map.getSource('businesses') as maplibregl.GeoJSONSource
@@ -561,7 +580,7 @@ export default function MapView({ posts }: { posts: Post[] }) {
           await openBusinessById(id, featureCoords(feature))
         })
 
-        ;['business-clusters', 'business-pins', 'business-action-badges'].forEach(layer => {
+        ;['business-clusters', 'business-pins', 'business-action-badges', 'active-offer-pins','active-offer-halos'].forEach(layer => {
           map.on('mouseenter', layer, () => { map.getCanvas().style.cursor = 'pointer' })
           map.on('mouseleave', layer, () => { map.getCanvas().style.cursor = '' })
         })
@@ -612,6 +631,7 @@ export default function MapView({ posts }: { posts: Post[] }) {
         </div>
       </section>}
       {locationPromptOpen && !userPoint && !mapUnavailable && <div className="location-gate" role="dialog" aria-modal="true" aria-labelledby="location-gate-title"><div><h2 id="location-gate-title">Use your location?</h2><p>HiStreets works best when you share location, so we can show nearby offers, jobs, free meals and local businesses in Newham.</p><button type="button" onClick={requestUserLocation} disabled={locating}><LocateFixed size={17} /> {locating ? 'Finding your location…' : 'Show what is near me'}</button><button type="button" className="secondary" onClick={dismissLocationPrompt}>Use Newham map for now</button></div></div>}
+      {offerChoices.length > 0 && <div className="bottom-sheet" role="dialog" aria-modal="true" aria-label="Offers at this location"><button type="button" className="sheet-close" onClick={() => setOfferChoices([])} aria-label="Close offers">×</button><h2>Offers at this location</h2><div className="map-fallback-list">{offerChoices.filter(choice => !blocked.includes(choice.id)).map(choice => <button type="button" key={choice.id} onClick={() => void openBusinessById(choice.id, choice.coords)}><Store size={18} /><span><strong>{choice.name}</strong><small>View offer</small></span></button>)}</div></div>}
       {selected && <div className="bottom-sheet" role="dialog" aria-modal="true" aria-label={`${selected.name} business details`}><button type="button" className="sheet-close" onClick={() => setSelected(null)} aria-label="Close business details">×</button><BusinessDetailSheet business={selected} posts={posts.filter(p => p.business_id === selected.id)} /></div>}
     </section>
   )

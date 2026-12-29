@@ -4,8 +4,8 @@ const post = '00000000-0000-4000-8000-000000000004'
 test.beforeEach(async ({ page }) => {
   await page.route('https://fixture.supabase.co/**', async route => {
     const path = new URL(route.request().url()).pathname
-    if (path.endsWith('/posts_public')) return route.fulfill({ json: [{ id: post, business_id: business, type: 'offer', title: 'Fixture offer', body: 'Fixture description', status: 'live', expires_at: '2099-01-01', business_name: 'Fixture business' }] })
-    if (path.endsWith('/businesses_geojson')) return route.fulfill({ json: { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [0.0325,51.537] }, properties: { id: business, name: 'Fixture business', category: 'cafe' } }] } })
+    if (path.endsWith('/posts_public')) return route.fulfill({ json: [{ id: post, business_id: business, type: 'offer', title: 'Fixture offer', body: 'Fixture description', status: 'live', expires_at: '2099-01-01', business_name: 'Fixture business', business_verification_status: 'verified', business_source: 'admin_registration', business_lat: 51.537, business_lng: 0.0325 }] })
+    if (path.endsWith('/businesses_geojson')) return route.fulfill({ json: { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [0.0325,51.537] }, properties: { id: business, name: 'Fixture business', category: 'cafe', verification_status: 'verified', source: 'admin_registration' } }] } })
     if (path.endsWith('/submit_content_report')) return route.fulfill({ status: 204 })
     return route.fulfill({ json: [] })
   })

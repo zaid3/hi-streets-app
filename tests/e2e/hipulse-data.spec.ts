@@ -16,7 +16,7 @@ async function fixtures(page: Page, failingEndpoint = '', community = false) {
         features: Array.from({ length: 3456 }, (_, index) => ({
           type: 'Feature',
           geometry: { type: 'Point', coordinates: [0.055, 51.534] },
-          properties: { id: `fixture-${index}`, name: `Test listing ${index}`, category: `category-${index % 8}`, verification_status: index < 3454 ? 'verified' : 'unclaimed', source: index < 3454 ? 'admin_registration' : 'osm' },
+          properties: { id: `fixture-${index}`, name: `Test listing ${index}`, category: `category-${index % 8}`, verification_status: index < 3454 ? 'unclaimed' : 'pending', source: 'osm', is_claimed: false },
         })),
       } })
     }

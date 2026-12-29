@@ -2,6 +2,7 @@ import AccountSafety from './AccountSafety'
 import AuthFeedback from './AuthFeedback'
 import AdminReports from './AdminReports'
 import AdminFeedback from './AdminFeedback'
+import AdminOffers from './AdminOffers'
 import { authRedirect } from '../lib/auth-redirect'
 import { useEffect, useRef, useState } from 'react'
 import { authErrorMessage, emailRetrySeconds } from '../lib/auth-feedback'
@@ -21,10 +22,10 @@ import PlatformAnalyticsDashboard from './PlatformAnalyticsDashboard'
 import BusinessTeamPanel from './BusinessTeamPanel'
 import BusinessInvitationInbox from './BusinessInvitationInbox'
 
-type Props = { onPost: (type: PostType) => void }
+type Props = { onPost: (type: PostType) => void; onPublished: () => void }
 type LoginMode = 'signin' | 'signup'
 type OwnerSection = 'overview' | 'profile' | 'content' | 'applications' | 'team'
-type AdminSection = 'overview' | 'queue' | 'applications' | 'users' | 'feedback'
+type AdminSection = 'overview' | 'queue' | 'applications' | 'users' | 'feedback' | 'offers'
 
 const PASSWORD_MIN_LENGTH = 12
 const PROJECT_WEBSITE = 'https://histreets.uk/'
@@ -52,7 +53,7 @@ function ProjectLinks() {
   )
 }
 
-export default function Profile({ onPost }: Props) {
+export default function Profile({ onPost, onPublished }: Props) {
   const [acceptedTerms, setAcceptedTerms] = useState(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -422,12 +423,14 @@ export default function Profile({ onPost }: Props) {
         <button type="button" className={adminSection === 'overview' ? 'active' : ''} onClick={() => setAdminSection('overview')}><BarChart3 size={17} /> Overview</button>
         <button type="button" className={adminSection === 'queue' ? 'active' : ''} onClick={() => setAdminSection('queue')}><ClipboardCheck size={17} /> Review queue</button>
         <button type="button" className={adminSection === 'applications' ? 'active' : ''} onClick={() => setAdminSection('applications')}><BriefcaseBusiness size={17} /> Applications</button>
+        {role === 'super_admin' && <button type="button" className={adminSection === 'offers' ? 'active' : ''} onClick={() => setAdminSection('offers')}><Store size={17} /> Publish offers</button>}
         {role === 'super_admin' && <button type="button" className={adminSection === 'users' ? 'active' : ''} onClick={() => setAdminSection('users')}><Users size={17} /> People & access</button>}
         {role === 'super_admin' && <button type="button" className={adminSection === 'feedback' ? 'active' : ''} onClick={() => setAdminSection('feedback')}><FilePenLine size={17} /> User feedback</button>}
       </nav>
       {adminSection === 'overview' && <PlatformAnalyticsDashboard founder={role === 'super_admin'} />}
       {adminSection === 'queue' && <><AdminReports /><AdminOwnershipRequests /><AdminPanel /></>}
       {adminSection === 'applications' && <JobApplicationsPanel />}
+      {adminSection === 'offers' && role === 'super_admin' && <AdminOffers onPublished={onPublished} />}
       {adminSection === 'users' && role === 'super_admin' && <AdminUserManagement />}
       {adminSection === 'feedback' && role === 'super_admin' && <AdminFeedback />}
       <AccountSafety /><footer className="portal-footer"><ProjectLinks /></footer>

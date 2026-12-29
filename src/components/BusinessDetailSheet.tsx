@@ -1,7 +1,8 @@
 import ContentSafety from './ContentSafety'
 import { useEffect } from 'react'
-import { BadgeCheck, CircleAlert, Globe, Mail, MapPin, MessageCircle, Phone, ShieldCheck, Tag } from 'lucide-react'
+import { BadgeCheck, Globe, Mail, MapPin, MessageCircle, Phone, ShieldCheck, Tag } from 'lucide-react'
 import { directionsUrl } from '../lib/newham'
+import { isApprovedBusinessListing } from '../lib/publicDiscovery'
 import { trackBusinessEvent } from '../lib/workspaces'
 import type { Business, Post, PostType } from '../types'
 
@@ -21,15 +22,6 @@ function whatsappNumber(value?: string | null) {
 function fsaBadge(business: Business) {
   if (business.fsa_rating == null || Number(business.fsa_match_confidence || 0) < 0.85) return null
   return <span className="listing-chip hygiene">Hygiene {business.fsa_rating}/5</span>
-}
-
-function missingFields(business: Business, isServiceArea: boolean) {
-  const missing: string[] = []
-  if (!isServiceArea && !business.address) missing.push('address')
-  if (!business.phone) missing.push('phone')
-  if (!business.website) missing.push('website')
-  if (!business.opening_hours) missing.push('opening hours')
-  return missing
 }
 
 function postLabel(type: PostType) {
@@ -67,12 +59,10 @@ function smartCategoryLabel(business: Business) {
 
 export default function BusinessDetailSheet({ business, posts }: { business: Business; posts: Post[] }) {
   const website = cleanWebsite(business.website)
-  const activePosts = posts.filter(p => ['offer', 'job', 'free_meal', 'community'].includes(p.type))
+  const isVerified = isApprovedBusinessListing(business)
+  const activePosts = isVerified ? posts.filter(p => p.status === 'live' && Date.parse(p.expires_at) > Date.now() && ['offer', 'job', 'free_meal', 'community'].includes(p.type)) : []
   const isServiceArea = /^Serves Newham\b/i.test(business.address || '')
-  const missing = missingFields(business, isServiceArea)
-  const missingCriticalContact = !business.phone || !business.opening_hours
   const destinationLabel = [business.name, business.address || 'Newham London'].filter(Boolean).join(', ')
-  const isVerified = business.verification_status === 'verified'
   const whatsapp = whatsappNumber(business.whatsapp)
 
   useEffect(() => {
@@ -91,8 +81,8 @@ export default function BusinessDetailSheet({ business, posts }: { business: Bus
           <h2>{business.name}</h2>
           <div className="listing-meta-row">
             {isVerified
-              ? <span className="status-pill verified"><BadgeCheck size={14} /> Verified business</span>
-              : <span className="status-pill unclaimed"><CircleAlert size={14} /> Unclaimed listing</span>}
+              ? <span className="status-pill verified"><BadgeCheck size={14} /> Approved business</span>
+              : <span className="status-pill soft">Public directory</span>}
             {business.wheelchair && <span className="status-pill soft">♿ Wheelchair: {business.wheelchair}</span>}
           </div>
         </div>
@@ -112,22 +102,16 @@ export default function BusinessDetailSheet({ business, posts }: { business: Bus
             </article>
           ))}
         </section>
-      ) : (
-        <div className="no-live-posts">
-          <strong>No live offers or jobs yet</strong>
-          <span>{isVerified ? 'Verified owners can post offers, local jobs, free meals and community help here.' : 'The owner can claim and verify this listing to publish local updates.'}</span>
-        </div>
-      )}
+      ) : null}
 
       <section className="business-facts" aria-label="Business information">
         <h3>{isServiceArea ? 'Contact & service area' : 'Contact & visit'}</h3>
         {business.description && <p className="business-description">{business.description}</p>}
-        {missingCriticalContact && <div className="critical-missing"><strong>Important details missing</strong><span>The verified owner or HiStreets admin can complete phone number and opening hours.</span></div>}
         {business.address ? <p><MapPin size={16} /> <span>{business.address}</span></p> : <p><MapPin size={16} /> <span>{isServiceArea ? 'Serves Newham' : 'Address not available yet'}</span></p>}
-        {business.opening_hours ? <p><ShieldCheck size={16} /> <span>Opening hours: {business.opening_hours}</span></p> : <p><ShieldCheck size={16} /> <span>Opening hours not available yet</span></p>}
-        {business.phone ? <p><Phone size={16} /> <a href={`tel:${business.phone}`} onClick={() => trackBusinessEvent(business.id, 'phone_click')}>{business.phone}</a></p> : <p><Phone size={16} /> <span>Phone not available yet</span></p>}
+        {business.opening_hours ? <p><ShieldCheck size={16} /> <span>Opening hours: {business.opening_hours}</span></p> : null}
+        {business.phone ? <p><Phone size={16} /> <a href={`tel:${business.phone}`} onClick={() => trackBusinessEvent(business.id, 'phone_click')}>{business.phone}</a></p> : null}
         {business.email && <p><Mail size={16} /> <a href={`mailto:${business.email}`}>{business.email}</a></p>}
-        {website ? <p><Globe size={16} /> <a href={website} target="_blank" rel="noreferrer" onClick={() => trackBusinessEvent(business.id, 'website_click')}>Website</a></p> : <p><Globe size={16} /> <span>Website not available yet</span></p>}
+        {website ? <p><Globe size={16} /> <a href={website} target="_blank" rel="noreferrer" onClick={() => trackBusinessEvent(business.id, 'website_click')}>Website</a></p> : null}
       </section>
 
       <div className="sheet-actions primary-actions">
@@ -137,7 +121,7 @@ export default function BusinessDetailSheet({ business, posts }: { business: Bus
         {website && <a href={website} target="_blank" rel="noreferrer" onClick={() => trackBusinessEvent(business.id, 'website_click')}>Website</a>}
       </div>
 
-      {!isVerified && <div className="claim-listing-action"><strong>Is this your business?</strong><span>Claim it to correct details and publish offers or jobs.</span><a href="/business">Claim this listing</a></div>}
+      {!business.is_claimed && <div className="claim-listing-action"><strong>Is this your business?</strong><span>Manage the listing and publish local updates.</span><a href="/business">Manage business</a></div>}
 
       <ContentSafety target={{ kind: 'business', id: business.id, label: business.name }} businessId={business.id} />
       <div className="listing-chip-row">
@@ -146,7 +130,7 @@ export default function BusinessDetailSheet({ business, posts }: { business: Bus
         {fsaBadge(business)}
       </div>
 
-      {missing.length > 0 && <p className="missing-note">Missing: {missing.join(', ')}. The verified owner can complete these details in the Business area.</p>}
+      {!isVerified && <p className="trust">Public directory information{business.source === 'osm' ? ' · OpenStreetMap' : business.source === 'overture' ? ' · Overture Maps' : ''}. Confirm details with the business.</p>}
       {business.fsa_rating_date && business.fsa_rating != null && Number(business.fsa_match_confidence || 0) >= 0.85 && <p className="trust">Food hygiene source: Food Standards Agency · Rated on {new Date(business.fsa_rating_date).toLocaleDateString()}</p>}
     </>
   )

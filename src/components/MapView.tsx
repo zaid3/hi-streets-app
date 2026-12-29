@@ -20,6 +20,7 @@ import {
 } from '../lib/postcode'
 import type { Business, Post } from '../types'
 import BusinessDetailSheet from './BusinessDetailSheet'
+import { offerMotion, directoryFocusRadius } from '../lib/mapMotion'
 
 type LayerFilter = 'all' | 'food' | 'grocery' | 'shops' | 'beauty' | 'health' | 'professional' | 'services' | 'community'
 type FeatureCollection = { type: 'FeatureCollection'; features: Array<any> }
@@ -34,8 +35,8 @@ const EMPTY_FC: FeatureCollection = { type: 'FeatureCollection', features: [] }
 const LOCATION_PROMPT_KEY = 'histreets_location_prompted_v1'
 
 const markerDefinitions: Array<{ id: string; label: string; color: string }> = [
-  { id: 'restaurant', label: '🍽', color: '#F2762E' },
-  { id: 'takeaway', label: '🥡', color: '#F2762E' },
+  { id: 'restaurant', label: '🍽', color: '#A64B64' },
+  { id: 'takeaway', label: '🥡', color: '#A64B64' },
   { id: 'grocery', label: '🛒', color: '#3C8D2F' },
   { id: 'retail', label: '🛍', color: '#2D6CDF' },
   { id: 'beauty', label: '✂', color: '#B03A8B' },
@@ -139,18 +140,29 @@ function markerImage(label: string, fill: string): ImageData | RawMapImage {
     canvas.height = 64
     const context = canvas.getContext('2d')
     if (!context) return fallbackMarkerImage(fill)
+    // Original HiStreets badge: a rounded, lifted shape with a bright outline.
+    context.shadowColor = 'rgba(22, 49, 46, 0.36)'
+    context.shadowBlur = 5
+    context.shadowOffsetY = 3
     context.beginPath()
-    context.arc(32, 32, 28, 0, Math.PI * 2)
+    context.roundRect(5, 4, 54, 54, 19)
     context.fillStyle = fill
     context.fill()
-    context.lineWidth = 6
+    context.shadowColor = 'transparent'
+    context.shadowOffsetY = 0
+    context.lineWidth = 4
     context.strokeStyle = '#ffffff'
     context.stroke()
+    const shine = context.createLinearGradient(0, 5, 0, 48)
+    shine.addColorStop(0, 'rgba(255,255,255,0.28)')
+    shine.addColorStop(1, 'rgba(255,255,255,0)')
+    context.fillStyle = shine
+    context.fill()
     context.fillStyle = '#ffffff'
-    context.font = `${label.length > 1 ? 18 : 23}px "Apple Color Emoji", "Segoe UI Emoji", Arial, sans-serif`
+    context.font = label === '%' ? 'bold 32px Arial, sans-serif' : `${label.length > 1 ? 23 : 26}px "Apple Color Emoji", "Segoe UI Emoji", Arial, sans-serif`
     context.textAlign = 'center'
     context.textBaseline = 'middle'
-    context.fillText(label, 32, 33)
+    context.fillText(label, 32, 32)
     return context.getImageData(0, 0, 64, 64)
   } catch {
     return fallbackMarkerImage(fill)
@@ -536,7 +548,9 @@ export default function MapView({ posts }: { posts: Post[] }) {
         map.addSource('businesses', { type: 'geojson', data: businessesGeoJsonRef.current as any, cluster: true, clusterMaxZoom: 15, clusterRadius: 50 })
         map.addLayer({ id: 'business-clusters', type: 'circle', source: 'businesses', filter: ['has', 'point_count'], paint: { 'circle-color': '#0F6E6B', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2, 'circle-radius': ['step', ['get', 'point_count'], 16, 10, 22, 50, 28, 200, 34] } } as any)
         map.addLayer({ id: 'cluster-count', type: 'symbol', source: 'businesses', filter: ['has', 'point_count'], layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-size': 12 }, paint: { 'text-color': '#ffffff' } } as any)
-        map.addLayer({ id: 'business-pins', type: 'symbol', source: 'businesses', filter: ['!', ['has', 'point_count']], layout: { 'icon-image': markerIconExpression(), 'icon-size': 0.64, 'icon-allow-overlap': false } } as any)
+        map.addSource('directory-focus', { type: 'geojson', data: EMPTY_FC as any })
+        map.addLayer({ id: 'directory-focus-halo', type: 'circle', source: 'directory-focus', paint: { 'circle-radius': 21, 'circle-color': '#0F6E6B', 'circle-opacity': 0.12, 'circle-stroke-color': '#0F6E6B', 'circle-stroke-width': 2, 'circle-stroke-opacity': 0.65 } } as any)
+        map.addLayer({ id: 'business-pins', type: 'symbol', source: 'businesses', filter: ['!', ['has', 'point_count']], layout: { 'icon-image': markerIconExpression(), 'icon-size': ['interpolate', ['linear'], ['zoom'], 12, 0.48, 16, 0.65, 19, 0.82], 'icon-allow-overlap': false } } as any)
         map.addLayer({ id: 'business-action-badges', type: 'symbol', source: 'businesses', filter: ['all', ['!', ['has', 'point_count']], ['!=', ['get', 'primary_kind'], ''], ['!=', ['get', 'primary_kind'], 'offer']], layout: { 'icon-image': actionBadgeExpression, 'icon-size': 0.44, 'icon-offset': [18, -18], 'icon-allow-overlap': true } } as any)
         // Offers have an independent, unclustered layer so a dense directory cannot hide them.
         map.addSource('active-offers', { type: 'geojson', data: { type: 'FeatureCollection', features: offerPinFeatures(businessesGeoJsonRef.current.features) } as any })
@@ -580,6 +594,40 @@ export default function MapView({ posts }: { posts: Post[] }) {
           await openBusinessById(id, featureCoords(feature))
         })
 
+        // Highlight just the directory pin being explored, rather than animating thousands of points.
+        let focusId = ''
+        let focusFrame = 0
+        const focusSource = map.getSource('directory-focus') as maplibregl.GeoJSONSource
+        const clearFocus = () => {
+          cancelAnimationFrame(focusFrame)
+          focusId = ''
+          focusSource.setData(EMPTY_FC as any)
+        }
+        map.on('mousemove', 'business-pins', event => {
+          const feature = event.features?.[0]
+          const id = String(feature?.properties?.id || '')
+          const coordinates = feature && featureCoords(feature)
+          if (!id || !coordinates || id === focusId || feature?.properties?.has_offer) return
+          cancelAnimationFrame(focusFrame)
+          focusId = id
+          focusSource.setData({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates }, properties: {} }] })
+          if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            map.setPaintProperty('directory-focus-halo', 'circle-radius', 23)
+            return
+          }
+          const begin = performance.now()
+          const animateFocus = (now: number) => {
+            if (document.hidden || !map.getLayer('directory-focus-halo')) return
+            const progress = Math.min(1, (now - begin) / 240)
+            map.setPaintProperty('directory-focus-halo', 'circle-radius', directoryFocusRadius(progress))
+            if (progress < 1) focusFrame = requestAnimationFrame(animateFocus)
+          }
+          focusFrame = requestAnimationFrame(animateFocus)
+        })
+        map.on('mouseleave', 'business-pins', clearFocus)
+        map.on('movestart', clearFocus)
+        map.on('remove', () => cancelAnimationFrame(focusFrame))
+
         ;['business-clusters', 'business-pins', 'business-action-badges', 'active-offer-count','active-offer-pins','active-offer-halos'].forEach(layer => {
           map.on('mouseenter', layer, () => { map.getCanvas().style.cursor = 'pointer' })
           map.on('mouseleave', layer, () => { map.getCanvas().style.cursor = '' })
@@ -604,8 +652,8 @@ export default function MapView({ posts }: { posts: Post[] }) {
     applyMapData(visibleBusinesses, userPoint)
   }, [mapReady, visibleBusinesses, userPoint])
 
-  // Animate only live offer rings. Never animate directory pins, honour reduced motion,
-  // pause off-screen documents, and throttle style updates to conserve mobile battery.
+  // Only approved offer markers receive sustained attention animation.
+  // Respect motion preferences and pause off-screen; directory pins animate on exploration only.
   useEffect(() => {
     const map = mapRef.current
     if (!mapReady || !map || !map.getLayer('active-offer-pulse')) return
@@ -614,17 +662,21 @@ export default function MapView({ posts }: { posts: Post[] }) {
     let frame = 0
     let last = 0
     let start = 0
-    function paint(radius: number, opacity: number) {
+    function paint(radius: number, opacity: number, rotation = 0, lift = 0) {
       if (!map?.getLayer('active-offer-pulse')) return
       map.setPaintProperty('active-offer-pulse', 'circle-radius', radius)
       map.setPaintProperty('active-offer-pulse', 'circle-stroke-opacity', opacity)
+      if (map.getLayer('active-offer-pins')) {
+        map.setLayoutProperty('active-offer-pins', 'icon-rotate', rotation)
+        map.setLayoutProperty('active-offer-pins', 'icon-offset', [0, -lift])
+      }
     }
     function tick(now: number) {
       if (document.hidden || reducedMotion.matches || !hasOffers) { frame = 0; return }
       if (!start) start = now
       if (now - last >= 55) {
-        const phase = ((now - start) % 2200) / 2200
-        paint(18 + 17 * phase, 0.65 * (1 - phase))
+        const motion = offerMotion(now - start)
+        paint(motion.radius, motion.opacity, motion.rotation, motion.lift)
         last = now
       }
       frame = requestAnimationFrame(tick)

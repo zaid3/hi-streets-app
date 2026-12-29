@@ -1,16 +1,11 @@
 import ContentSafety from './ContentSafety'
 import { useEffect } from 'react'
-import { BadgeCheck, Globe, Mail, MapPin, MessageCircle, Phone, ShieldCheck, Tag } from 'lucide-react'
+import { BadgeCheck, Clock3, Globe, Mail, MapPin, MessageCircle, Phone, Tag } from 'lucide-react'
+import { publicWebsite, websiteLabel } from '../lib/businessContact'
 import { directionsUrl } from '../lib/newham'
 import { isApprovedBusinessListing } from '../lib/publicDiscovery'
 import { trackBusinessEvent } from '../lib/workspaces'
 import type { Business, Post, PostType } from '../types'
-
-function cleanWebsite(url?: string | null) {
-  if (!url) return ''
-  if (/^https?:\/\//i.test(url)) return url
-  return `https://${url}`
-}
 
 function whatsappNumber(value?: string | null) {
   let digits = String(value || '').replace(/\D/g, '')
@@ -58,7 +53,7 @@ function smartCategoryLabel(business: Business) {
 }
 
 export default function BusinessDetailSheet({ business, posts }: { business: Business; posts: Post[] }) {
-  const website = cleanWebsite(business.website)
+  const website = publicWebsite(business.website)
   const isVerified = isApprovedBusinessListing(business)
   const activePosts = isVerified ? posts.filter(p => p.status === 'live' && Date.parse(p.expires_at) > Date.now() && ['offer', 'job', 'free_meal', 'community'].includes(p.type)) : []
   const isServiceArea = /^Serves Newham\b/i.test(business.address || '')
@@ -108,10 +103,12 @@ export default function BusinessDetailSheet({ business, posts }: { business: Bus
         <h3>{isServiceArea ? 'Contact & service area' : 'Contact & visit'}</h3>
         {business.description && <p className="business-description">{business.description}</p>}
         {business.address ? <p><MapPin size={16} /> <span>{business.address}</span></p> : <p><MapPin size={16} /> <span>{isServiceArea ? 'Serves Newham' : 'Address not available yet'}</span></p>}
-        {business.opening_hours ? <p><ShieldCheck size={16} /> <span>Opening hours: {business.opening_hours}</span></p> : null}
+        {business.opening_hours ? <p><Clock3 size={16} /> <span>Opening hours: {business.opening_hours}</span></p> : null}
         {business.phone ? <p><Phone size={16} /> <a href={`tel:${business.phone}`} onClick={() => trackBusinessEvent(business.id, 'phone_click')}>{business.phone}</a></p> : null}
         {business.email && <p><Mail size={16} /> <a href={`mailto:${business.email}`}>{business.email}</a></p>}
-        {website ? <p><Globe size={16} /> <a href={website} target="_blank" rel="noreferrer" onClick={() => trackBusinessEvent(business.id, 'website_click')}>Website</a></p> : null}
+        {website ? <p><Globe size={16} /> <a href={website} target="_blank" rel="noopener noreferrer" style={{ overflowWrap: 'anywhere' }} onClick={() => trackBusinessEvent(business.id, 'website_click')}>{websiteLabel(website)}</a></p> : null}
+        {business.operator && business.operator !== business.name && <p>Operated by {business.operator}</p>}
+        {!business.phone && !business.email && !website && <p className="trust">Contact details have not yet been published in the directory.</p>}
       </section>
 
       <div className="sheet-actions primary-actions">

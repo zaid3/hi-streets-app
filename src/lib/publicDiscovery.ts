@@ -34,3 +34,51 @@ export function publicMapFeatures<T extends { properties?: any; geometry?: any; 
     return true
   })
 }
+
+// Use original GeoJSON coordinates, not vector-tile coordinates that MapLibre may round.
+type OfferMapFeature = { properties?: any; geometry?: any; id?: any }
+function originalOfferPoint(feature: OfferMapFeature): [number, number] | null {
+  const coords = feature?.geometry?.coordinates
+  if (feature?.geometry?.type !== 'Point' || !Array.isArray(coords) ||
+      !Number.isFinite(coords[0]) || !Number.isFinite(coords[1])) return null
+  return [coords[0], coords[1]]
+}
+function offerFeatureId(feature: OfferMapFeature) {
+  return String(feature?.properties?.id || feature?.id || '')
+}
+function offerLocationKey(feature: OfferMapFeature): string | null {
+  const point = originalOfferPoint(feature)
+  return point ? point.map(value => value.toFixed(6)).join(',') : null
+}
+function visibleOffer(feature: OfferMapFeature) {
+  return feature?.properties?.has_offer === true && isApprovedBusinessListing(feature.properties) &&
+    Boolean(offerFeatureId(feature)) && Boolean(offerLocationKey(feature))
+}
+
+/** Represent co-located approved offers by one selectable symbol and a count. */
+export function offerPinFeatures<T extends OfferMapFeature>(features: T[]): T[] {
+  const groups = new Map<string, { feature: T; count: number }>()
+  for (const feature of features) {
+    if (!visibleOffer(feature)) continue
+    const key = offerLocationKey(feature)!
+    const group = groups.get(key)
+    if (group) group.count += 1
+    else groups.set(key, { feature, count: 1 })
+  }
+  return [...groups.values()].map(({ feature, count }) => ({
+    ...feature, properties: { ...feature.properties, offer_count: count },
+  }))
+}
+
+/** Resolve a rendered marker by stable business ID and original point. */
+export function offerChoicesAtLocation(features: OfferMapFeature[], markerId: string) {
+  const original = features.find(feature => offerFeatureId(feature) === markerId && visibleOffer(feature))
+  const key = original && offerLocationKey(original)
+  if (!key) return []
+  return features.filter(feature => visibleOffer(feature) && offerLocationKey(feature) === key)
+    .map(feature => ({
+      id: offerFeatureId(feature),
+      name: String(feature.properties?.name || ''),
+      coords: originalOfferPoint(feature)!,
+    })).sort((a, b) => a.name.localeCompare(b.name))
+}

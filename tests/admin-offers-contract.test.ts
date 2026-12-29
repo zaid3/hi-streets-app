@@ -13,3 +13,11 @@ test('admin offer entry points require super-admin and never claim owner members
   const ui=await readFile('src/components/Profile.tsx','utf8')
   assert.match(ui,/adminSection === 'offers' && role === 'super_admin'/)
 });
+
+test('corrective migration derives coordinates from geometry without changing authorisation', async()=>{
+  const sql=await readFile('supabase/migrations/20261230001000_fix_generated_offer_coordinates.sql','utf8')
+  assert.match(sql,/public\.current_user_role\(\) is distinct from 'super_admin'/)
+  assert.match(sql,/geom,verification_status,source/)
+  assert.doesNotMatch(sql,/geom,lat,lng,verification_status/)
+  assert.doesNotMatch(sql,/set claimed_by\s*=/i)
+})
